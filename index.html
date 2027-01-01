@@ -503,7 +503,7 @@ function viewModule(m){
       key=t.project+'|'+t.id;var e=(t.errors&&t.errors[0])?t.errors[0].message:'';var c=change(t);
       out+='<tr><td class="mono" style="white-space:nowrap">'+esc(t.id)+'</td><td class="t"><div class="ttl">'+esc(t.title)+'</div>'+(t.group?'<div class="grp">'+esc(t.group)+'</div>':'')+'</td>'+
         '<td>'+esc(t.project)+'</td><td><span class="pri '+esc(t.priority)+'">'+esc(t.priority||'—')+'</span></td>'+
-        '<td><span class="pill '+t.status+'">'+(t.status==='fail'?'Failed':'Passed')+'</span>'+(t.status==='fail'&&isNewTest(t)?' <span class="pill newtest" title="Test did not exist in the previous run">New test</span>':'')+'</td>'+
+        '<td><span class="pill '+t.status+'">'+(t.status==='fail'?'Failed':t.fl?'Flaky':t.sk?'Skipped':'Passed')+'</span>'+(t.status==='fail'&&isNewTest(t)?' <span class="pill newtest" title="Test did not exist in the previous run">New test</span>':'')+'</td>'+
         '<td>'+(t.status==='fail'?issuePill(t):'')+'</td><td class="e">'+(t.status==='fail'?esc(e.slice(0,160))+(e.length>160?'…':'')+(t.step?'<div class="sub">Step: '+esc(t.step)+'</div>':'')+'<button class="exp" type="button" data-k="'+esc(key)+'">'+(s.open[key]?'Hide details':'Show details')+'</button>':'')+'</td>'+
         (prev?'<td>'+(c?'<span class="pill '+c+'">'+(c==='new'?'New':c==='fixed'?'Fixed':'Still failing')+'</span>':'')+'</td>':'')+'</tr>';
       if(t.status==='fail'&&s.open[key])out+='<tr class="detail"><td colspan="'+(prev?8:7)+'">'+detail(t)+'</td></tr>';
@@ -630,8 +630,8 @@ function viewDays(){
   var h='<div class="page-head"><div><h2>Reports by date</h2><div class="sub">Click a date to view that day’s report. Upload each day’s pipeline log to add more dates.</div></div></div><div class="panel" style="padding:16px;display:flex;flex-wrap:wrap;gap:10px">';
   l.forEach(function(x){
     var r=x.seed?SEED:loadRun(x.id);if(!r)return;
-    var f=r.tests.filter(function(z){return z.status==='fail'}).length,cur=x.id===runId(run);
-    h+='<button class="btn'+(cur?' primary':'')+'" data-day="'+esc(x.id)+'" type="button" style="text-align:left;padding:10px 14px"><b>'+fmtDate(x.date)+'</b> <span class="mono">#'+esc(x.build||'?')+'</span><br><small>'+(r.tests.length-f)+' passed · '+f+' failed</small></button>';
+    var C=counts(r.tests,r.meta.reported),cur=x.id===runId(run);
+    h+='<button class="btn'+(cur?' primary':'')+'" data-day="'+esc(x.id)+'" type="button" style="text-align:left;padding:10px 14px"><b>'+fmtDate(x.date)+'</b> <span class="mono">#'+esc(x.build||'?')+'</span><br><small>'+C.p+' passed · '+C.f+' failed'+(C.fl?' · '+C.fl+' flaky':'')+(C.sk?' · '+C.sk+' skipped':'')+'</small></button>';
   });
   h+='</div>';
   $('main').innerHTML=h;
@@ -647,11 +647,11 @@ function viewRuns(){
   var h='<div class="page-head"><div><h2>Saved runs</h2><div class="sub">Each uploaded log is kept in this browser (last '+KEEP+' runs). Upload a new log each day to build the history.</div></div></div>';
   var recs=idx.map(function(x){return {x:x,r:loadRun(x.id)}}).filter(function(o){return o.r});
   if(!recs.length){$('main').innerHTML=h+'<div class="panel empty">No saved runs yet. Upload a pipeline log to start.</div>';return}
-  h+='<div class="panel wrap"><table><thead><tr><th>Date</th><th>Build</th><th class="r">Tests</th><th class="r">Passed</th><th class="r">Failed</th><th class="r">Pass rate</th><th></th></tr></thead><tbody>';
+  h+='<div class="panel wrap"><table><thead><tr><th>Date</th><th>Build</th><th class="r">Tests</th><th class="r">Passed</th><th class="r">Failed</th><th class="r">Flaky</th><th class="r">Skipped</th><th class="r">Pass rate</th><th></th></tr></thead><tbody>';
   recs.forEach(function(o){
-    var t=o.r.tests.length,f=o.r.tests.filter(function(z){return z.status==='fail'}).length;
+    var C=counts(o.r.tests,o.r.meta.reported),t=C.tot,f=C.f;
     var cur=o.x.id===runId(run);
-    h+='<tr><td>'+fmtDate(o.x.date)+(cur?' <span class="pill fixed">Viewing</span>':'')+'</td><td class="mono">#'+esc(o.x.build||'?')+'</td><td class="r num">'+t+'</td><td class="r num">'+(t-f)+'</td><td class="r num" style="color:var(--fail)">'+f+'</td><td class="r num">'+pct(t-f,t)+'%</td>'+
+    h+='<tr><td>'+fmtDate(o.x.date)+(cur?' <span class="pill fixed">Viewing</span>':'')+'</td><td class="mono">#'+esc(o.x.build||'?')+'</td><td class="r num">'+t+'</td><td class="r num">'+C.p+'</td><td class="r num" style="color:var(--fail)">'+f+'</td><td class="r num">'+C.fl+'</td><td class="r num">'+C.sk+'</td><td class="r num">'+pct(C.p,t)+'%</td>'+
       '<td style="white-space:nowrap;text-align:right"><button class="btn" data-open="'+esc(o.x.id)+'" type="button">Open</button> <button class="btn" data-del="'+esc(o.x.id)+'" type="button">Delete</button></td></tr>';
   });
   h+='</tbody></table></div>';
@@ -683,7 +683,7 @@ function viewRuns(){
 var FIELDS=['Run date','Build','Module','Project','Test ID','Title','Priority','Result','Issue type','Route to','Step','First error','Failure pattern','Spec file','Trace'];
 function row(t){
   var e=(t.errors&&t.errors[0])||null;
-  return [run.meta.date,run.meta.build||'',t.module,t.project,t.id,t.title,t.priority,t.status==='fail'?'Failed':'Passed',issueOf(t),({SUT:'Developers',TAF:'QA'})[issueOf(t)]||'',t.step||'',e?e.message:'',t.pattern||'',t.file.replace(/^src\/tests\/specs\//,'')+':'+t.line,t.trace||''];
+  return [run.meta.date,run.meta.build||'',t.module,t.project,t.id,t.title,t.priority,t.status==='fail'?'Failed':t.fl?'Flaky':t.sk?'Skipped':'Passed',issueOf(t),({SUT:'Developers',TAF:'QA'})[issueOf(t)]||'',t.step||'',e?e.message:'',t.pattern||'',t.file.replace(/^src\/tests\/specs\//,'')+':'+t.line,t.trace||''];
 }
 function csvOf(tests){
   var q=function(v){v=String(v==null?'':v);return /[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
